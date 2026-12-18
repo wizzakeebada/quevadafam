@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quevada family tree</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;1,500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+/* Layout: top-to-bottom tree on a pannable canvas, editor panel on the right (bottom sheet on phones). */
+:root{--bg:#eef1ef;--surface:#fbfcfb;--ink:#1b2624;--muted:#5b6966;--line:#c7d1ce;--accent:#a8e6c9;--head:#d9f5e8;--onaccent:#0f2f23;--focus:#2c8a64;--hit:#f6d66b;--b0:#1d6b5a;--b1:#b4641c;--b2:#4a5bb0;--b3:#a8416a;--b4:#6c7a1c;--b5:#2d7da6;--serif:"Fraunces",Georgia,serif;--sans:"Instrument Sans",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141b1a;--surface:#1d2726;--ink:#e6eeec;--muted:#9fb0ac;--line:#34423f;--accent:#7fd1ae;--head:#1d3a30;--onaccent:#0f2f23;--focus:#8fe0bf;--hit:#8a6d12;--b0:#58c2a8;--b1:#e8975a;--b2:#8d9bf0;--b3:#e27fa4;--b4:#b3c25a;--b5:#6cb7e2}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141b1a;--surface:#1d2726;--ink:#e6eeec;--muted:#9fb0ac;--line:#34423f;--accent:#7fd1ae;--head:#1d3a30;--onaccent:#0f2f23;--focus:#8fe0bf;--hit:#8a6d12;--b0:#58c2a8;--b1:#e8975a;--b2:#8d9bf0;--b3:#e27fa4;--b4:#b3c25a;--b5:#6cb7e2}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--sans);display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--head);display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 16px 8px}
+.brand{margin-right:auto}
+.brand h1{margin:0;font:600 20px/1.1 var(--serif);letter-spacing:.08em;text-wrap:balance}
+.brand p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.search{position:relative;display:flex;align-items:center}
+.search input{width:200px;box-sizing:border-box;padding:7px 52px 7px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.search #qc{position:absolute;right:10px;font-size:11.5px;color:var(--muted);pointer-events:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:7px 11px;cursor:pointer;font-size:13px;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent);font-weight:600}
+.segcap{font-size:11.5px;color:var(--muted);margin-right:-10px}
+.chips{background:var(--head);display:flex;gap:8px;padding:0 16px 10px;overflow-x:auto;min-height:32px}
+.chip{display:flex;align-items:center;gap:7px;white-space:nowrap;padding:5px 12px 5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);cursor:pointer;font-size:13px}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip small{color:var(--muted);font-size:12px}
+.chip:hover{border-color:var(--c)}
+</style>
+<header class="top">
+  <div class="brand"><h1>QUEVADA FAMILY</h1><p id="stats">Loading</p></div>
+  <label class="search"><span class="sr">Find a person</span><input id="q" type="search" placeholder="Find by name or nickname" autocomplete="off"><span id="qc"></span></label>
+  <button type="button" class="btn" id="minall">Minimize all</button>
+  <button type="button" class="btn" id="maxall">Maximize all</button>
+  <span class="segcap">Show</span>
+  <div class="seg" role="group" aria-label="Show generations">
+    <button type="button" data-d="1" aria-pressed="false">Siblings</button>
+    <button type="button" data-d="2" aria-pressed="false">Children</button>
+    <button type="button" data-d="3" aria-pressed="false">Grandchildren</button>
+    <button type="button" data-d="99" aria-pressed="false">Everyone</button>
+  </div>
+  <button type="button" class="btn" id="lockbtn">Unlock editing</button>
+  <button type="button" class="btn" id="bakbtn" title="Download a copy of the whole tree">Back up</button>
+</header>
+<nav class="chips" id="chips" aria-label="Zoom to a family"></nav>
+
+<style>
+.work{flex:1;min-height:0;display:flex;position:relative;border-top:1px solid var(--line)}
+#stage{flex:1;min-width:0;position:relative;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(var(--line) 1px,transparent 1.2px);background-size:26px 26px}
+#stage.drag{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+#world.anim{transition:transform .38s cubic-bezier(.2,.7,.2,1)}
+#links{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+#links path{fill:none;stroke-width:2;stroke-linecap:round;opacity:.75}
+#links .b0{stroke:var(--b0)}#links .b1{stroke:var(--b1)}#links .b2{stroke:var(--b2)}#links .b3{stroke:var(--b3)}#links .b4{stroke:var(--b4)}#links .b5{stroke:var(--b5)}#links .bn{stroke:var(--muted)}
+.couple{position:absolute;height:64px;--c:var(--muted)}
+.couple.has::before{content:"";position:absolute;left:132px;right:132px;top:31px;height:2px;background:var(--c)}
+.card{position:absolute;top:0;width:132px;height:64px;box-sizing:border-box;padding:5px 8px;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card.sp{right:0;border-top-color:var(--muted);background:var(--bg)}
+.card.me{left:0}
+.card:hover{border-color:var(--c)}
+.card.sp:hover{border-color:var(--muted)}
+.card.sel{outline:2px solid var(--focus);outline-offset:2px}
+.card.hit{background:var(--hit);color:var(--ink)}
+.card.ph{border-style:dashed;border-top-style:solid}
+.card.ph .nm{font-style:italic;color:var(--muted)}
+.nm{font:600 12.5px/1.2 var(--serif);display:-webkit-box;-webkit-line-clamp:3;overflow-wrap:anywhere;-webkit-box-orient:vertical;overflow:hidden}
+.nm.two{-webkit-line-clamp:2}
+.dt{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:2px}
+.card.hit .dt{color:var(--ink)}
+.tg{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);min-width:24px;height:24px;padding:0 5px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 11px var(--sans);cursor:pointer;z-index:2}
+.tg:hover{border-color:var(--focus)}
+#state{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;padding:24px;color:var(--muted);pointer-events:none}
+#state.on{display:flex}
+#state button{pointer-events:auto}
+.ctl{position:absolute;left:14px;bottom:14px;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface);z-index:3}
+.ctl button{border:0;background:none;min-width:40px;height:38px;cursor:pointer;font-size:16px;border-right:1px solid var(--line)}
+.ctl button:last-child{border-right:0;font-size:13px;padding:0 12px}
+.ctl span{display:flex;align-items:center;padding:0 10px;font-size:12px;color:var(--muted);border-right:1px solid var(--line);min-width:36px;justify-content:center;font-variant-numeric:tabular-nums}
+.hint{position:absolute;right:14px;bottom:14px;margin:0;font-size:12px;color:var(--muted);pointer-events:none;text-align:right}
+@media (max-width:700px){.hint{display:none}}
+</style>
+<div class="work">
+  <main id="stage" aria-label="Family tree canvas">
+    <div id="world"><svg id="links" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div id="state"></div>
+    <div class="ctl"><button type="button" id="zo" aria-label="Zoom out">&minus;</button><span id="zl">100%</span><button type="button" id="zi" aria-label="Zoom in">+</button><button type="button" id="zf">Fit view</button></div>
+    <p class="hint">Drag to move &middot; scroll or pinch to zoom<br>Tap a person or spouse to edit, tap the + or &minus; under a family to open or close it</p>
+  </main>
+
+<style>
+#panel{width:0;overflow:hidden;background:var(--surface);border-left:0 solid var(--line);transition:width .2s}
+#panel.open{width:340px;border-left-width:1px}
+.pin{width:340px;box-sizing:border-box;height:100%;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.pin h2{margin:0;font:600 18px/1.2 var(--serif)}
+.pin .ctx{margin:-6px 0 0;color:var(--muted);font-size:12.5px}
+.pin label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
+.pin input[type=text],.pin textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14px;resize:vertical}
+.pin .row{display:flex;gap:8px;flex-wrap:wrap}
+.pin .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pin .row2 label{min-width:0}
+.pin input[type=text]{min-width:0}
+.btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:13px}
+.btn.pri{background:var(--accent);border-color:var(--focus);color:var(--onaccent);font-weight:600}
+.btn.dng{color:#b3261e;border-color:#b3261e}
+.btn[disabled]{opacity:.55;cursor:default}
+.more{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.more p{margin:0;font-size:12px;color:var(--muted)}
+.err{color:#b3261e;font-size:12.5px;min-height:0;margin:0}
+#confirm{border:1px solid #b3261e;border-radius:8px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:8px}
+.save-note{font-size:11.5px;color:var(--muted);margin:0}
+[hidden]{display:none!important}
+@media (max-width:700px){
+  #panel{position:absolute;left:0;right:0;bottom:0;width:100%;height:0;transition:height .2s;border-left:0;border-top:1px solid var(--line);z-index:5}
+  #panel.open{width:100%;height:62%}
+  .pin{width:100%}
+}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90vw}
+#toast.on{opacity:1}
+</style>
+  <aside id="panel" aria-label="Person editor" inert>
+    <form class="pin" id="pf" autocomplete="off">
+      <h2 id="ptitle">Edit person</h2>
+      <p class="ctx" id="pctx"></p>
+      <label for="f-name">Name<input type="text" id="f-name" maxlength="120"></label>
+      <label for="f-nick">Nicknames (separate with commas)<input type="text" id="f-nick" maxlength="200" placeholder="e.g. Dodong, Doc"></label>
+      <label for="f-partner">Partner or spouse (optional)<input type="text" id="f-partner" maxlength="120"></label>
+      <div class="row2"><label for="f-birthday">Birthday<input type="text" id="f-birthday" maxlength="40" placeholder="e.g. Mar 3, 1950"></label><label for="f-death">Died<input type="text" id="f-death" maxlength="40" placeholder="if passed"></label></div>
+      <label for="f-location">Location<input type="text" id="f-location" maxlength="120" placeholder="Where they live or lived"></label>
+      <label for="f-notes">Notes (born, passed, where they lived, stories)<textarea id="f-notes" rows="3" maxlength="600"></textarea></label>
+      <p class="save-note" id="lockmsg" hidden>View only. <button type="button" class="btn" id="unlock2">Unlock editing</button></p>
+      <p class="err" id="perr" role="alert"></p>
+      <div class="row"><button type="submit" class="btn pri" id="b-save">Save</button><button type="button" class="btn" id="b-cancel">Close</button></div>
+      <p class="save-note">Changes save for everyone who has this page.</p>
+      <div class="more" id="more">
+        <p>Add to the tree</p>
+        <div class="row"><button type="button" class="btn" id="b-child">Add a child</button><button type="button" class="btn" id="b-parent">Add their parents</button></div>
+        <p>Order among siblings</p>
+        <div class="row"><button type="button" class="btn" id="b-left">Move up</button><button type="button" class="btn" id="b-right">Move down</button></div>
+        <div class="row"><button type="button" class="btn dng" id="b-del">Remove from tree</button></div>
+        <div id="confirm" hidden><span id="ctext"></span><div class="row"><button type="button" class="btn dng" id="b-yes">Remove</button><button type="button" class="btn" id="b-no">Keep</button></div></div>
+      </div>
+    </form>
+  </aside>
+</div>
+<div id="dlg" hidden><form id="df"><h2>Unlock editing</h2><p>Enter the family password to add or change people. Everyone can view the tree without it.</p><label for="pw">Family password<input type="password" id="pw" autocomplete="current-password"></label><p class="err" id="derr" role="alert"></p><div class="row"><button type="submit" class="btn pri">Unlock</button><button type="button" class="btn" id="dno">Cancel</button></div></form></div>
+<style>#dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:30}#df{background:var(--surface);padding:20px;border-radius:12px;width:min(360px,90vw);display:flex;flex-direction:column;gap:12px}#df h2{margin:0;font:600 18px var(--serif)}#df p{margin:0;color:var(--muted);font-size:13px}#df label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}#df input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14px}</style>
+<div id="toast" role="status"></div>
+
+<script>
+/* ===== SETUP: paste your Firebase settings here (see SETUP.md) ===== */
+const FIREBASE_CONFIG={apiKey:"PASTE_API_KEY",authDomain:"PASTE_PROJECT_ID.firebaseapp.com",databaseURL:"https://PASTE_PROJECT_ID-default-rtdb.firebaseio.com",projectId:"PASTE_PROJECT_ID",appId:"PASTE_APP_ID"};
+const FAMILY_EMAIL="family@quevada-tree.example"; /* must match the user you create in Firebase Authentication */
+const SEED={"a":{"name":"Aquilina Quevada Zeta","partner":"Henry Zeta","parent":"origin","order":3},"a1":{"name":"Girlie Zeta Nipales","partner":"Noriel Nipales","parent":"a","order":1},"a1a":{"name":"Bryan Carlos Nipales","partner":"","parent":"a1","order":1},"a1b":{"name":"Lawrence David Nipales","partner":"","parent":"a1","order":2},"a1c":{"name":"Ana Gabrielle Nipales","partner":"","parent":"a1","order":3},"a1d":{"name":"Ana Patricia Nipales","partner":"","parent":"a1","order":4},"asu":{"name":"Asuncion Pandy Quevada","partner":"","parent":"origin","order":2},"e":{"name":"Efigenia Quevada Mogro","partner":"Taquio Mogro","parent":"origin","order":6},"e1":{"name":"Rosemarie Mogro Jokson","partner":"Crisistomo Jokson","parent":"e","order":1},"e1a":{"name":"Carissa Jockson Amador","partner":"Juno Mador","parent":"e1","order":1},"e1a1":{"name":"Jaden J. Amador","partner":"","parent":"e1a","order":1},"e1a2":{"name":"Cheska J. Amador","partner":"","parent":"e1a","order":2},"e1a3":{"name":"Bryce J. Amador","partner":"","parent":"e1a","order":3},"e1b":{"name":"Maricris Jocson Rojales","partner":"Joseph Rojales","parent":"e1","order":2},"e1b1":{"name":"David James (DJ) J. Rojales","partner":"","parent":"e1b","order":1},"e1b2":{"name":"Aaron Joseph (AJ) J. Rojales","partner":"","parent":"e1b","order":2},"e1b3":{"name":"Ethan (EJ) J. Rojales","partner":"","parent":"e1b","order":3},"e1c":{"name":"Angelique Borje Morgo Jocson","partner":"","parent":"e1","order":3},"e2":{"name":"Victoria Mogro Castro","partner":"Arturo Castro","parent":"e","order":2},"e2a":{"name":"Mico","partner":"","parent":"e2","order":1},"e2b":{"name":"Mary Claire","partner":"","parent":"e2","order":2},"e3":{"name":"Marilou Mogro","partner":"","parent":"e","order":3},"e3a":{"name":"Roma","partner":"","parent":"e3","order":1},"e3a1":{"name":"Samantha","partner":"","parent":"e3a","order":1},"e3a2":{"name":"Sky","partner":"","parent":"e3a","order":2},"e3b":{"name":"Maribeth","partner":"","parent":"e3","order":2},"e3b1":{"name":"Shaunkelly","partner":"","parent":"e3b","order":1},"e3b2":{"name":"Duke Kaiser","partner":"","parent":"e3b","order":2},"e3b3":{"name":"Kyler","partner":"","parent":"e3b","order":3},"e3c":{"name":"Julian","partner":"","parent":"e3","order":3},"e4":{"name":"Randy Mogro","partner":"","parent":"e","order":4},"e4a":{"name":"Shantal","partner":"","parent":"e4","order":1},"jqs":{"name":"Juana Quevada Salvatierra","partner":"Jose Salvatierra","parent":"origin","order":4},"n":{"name":"Antonio Quevada Salvanera","partner":"Julieta C. Rada","parent":"vq","order":1},"n1":{"name":"Boy Jet R. Salvanera","partner":"Jennifer Abcede","parent":"n","order":1},"n1a":{"name":"Juliana A. Salvanera","partner":"","parent":"n1","order":1},"n2":{"name":"Maria Victoria R. Salvanera","partner":"Dante Macasero","parent":"n","order":2},"n2a":{"name":"Daniela S. Macasero","partner":"","parent":"n2","order":1},"n3":{"name":"Maria Cristina R. Salvanera","partner":"Philip C. Meceja","parent":"n","order":3},"n3a":{"name":"Jann Nicholson S. Meceja","partner":"","parent":"n3","order":1},"n3b":{"name":"Frinces Ylise S. Meceja","partner":"","parent":"n3","order":2},"n3c":{"name":"Fritz Nathan S. Meceja","partner":"","parent":"n3","order":3},"origin":{"name":"Anatolio Quevada","partner":"Maria Ladera Pandy","parent":null,"order":1,"ph":false},"vq":{"name":"Victoria Quevada","partner":"Maximo Salvanera","parent":"origin","order":1},"w":{"name":"Waldfredo Pandy Quevada","partner":"Adoracion Dator Quevada","parent":"origin","order":5},"w1":{"name":"Marcelito Dator Quevada","partner":"Marifel Salvanera Quevada","parent":"w","order":1},"w1a":{"name":"Rhia Quevada Fahnestock","partner":"Quay Fahnestock","parent":"w1","order":1},"w1a1":{"name":"Hanzo Fahnestock","partner":"","parent":"w1a","order":1},"w1b":{"name":"Jonjasper Salvanera Quevada","partner":"Jennifer Racasa Quevada","parent":"w1","order":2},"w1b1":{"name":"John Cleven R. Quevada","partner":"","parent":"w1b","order":1},"w1b2":{"name":"Janwaldore R. Quevada","partner":"","parent":"w1b","order":2},"w1b3":{"name":"Johana Aeya R. Quevada","partner":"","parent":"w1b","order":3},"w1c":{"name":"Reijinne Salvanera Quevada","partner":"","parent":"w1","order":3,"notes":"","ph":false},"w1d":{"name":"Raezhell Salvanera Quevada","partner":"","parent":"w1","order":4},"w1e":{"name":"Riza Salvanera Quevada","partner":"","parent":"w1","order":5},"w2":{"name":"Jesusito Dator Quevada","partner":"Maria Elisa Nolasco Quevada","parent":"w","order":2},"w2a":{"name":"Jeus Awel Nolasco Quevada","partner":"Mary Ann Santos","parent":"w2","order":1},"w2a1":{"name":"Gianna Miracle Perez Quevada","partner":"","parent":"w2a","order":1},"w2a2":{"name":"Eizenheim Santos Quevada","partner":"","parent":"w2a","order":2},"w2a3":{"name":"Maria Anya Santos Quevada","partner":"","parent":"w2a","order":3},"w2b":{"name":"Jezel Christine Nolasco Quevada","partner":"","parent":"w2","order":2},"w2c":{"name":"Jairus Eleazar Nolasco Quevada","partner":"","parent":"w2","order":3},"w3":{"name":"Ronnie Dator Quevada","partner":"Maribelle Racelis Quevada","parent":"w","order":3},"w3a":{"name":"Renz Aironn Racelis Quevada","partner":"","parent":"w3","order":1},"w3b":{"name":"Raphaello Racelis Quevada","partner":"","parent":"w3","order":2},"w3c":{"name":"Marielle Antoinette Racelis Quevada","partner":"","parent":"w3","order":3},"w4":{"name":"Amerita Quevada Gamo","partner":"Bong Gamo","parent":"w","order":4},"w4a":{"name":"Noel Vincent Quevada Gamo","partner":"","parent":"w4","order":1},"w4b":{"name":"Dane Quevada Gamo","partner":"","parent":"w4","order":2},"w4c":{"name":"Jan Steven Quevada Gamo","partner":"","parent":"w4","order":3}};
+</script>
+<script>
+const CW=132,H=64,PG=12,GX=14,GYV=64,MIN=0.12,MAX=1.8;
+const $=s=>document.querySelector(s);
+const stage=$('#stage'),world=$('#world'),svg=$('#links'),nodesEl=$('#nodes'),panel=$('#panel');
+let canEdit=false,lastSnap=null,preSearch=null,spanW=new Map(),qStr="",people=new Map(),kids=new Map(),roots=[],pos=new Map(),depthOf=new Map(),colorOf=new Map(),cnt=new Map();
+let collapsed=new Set(),selected=null,view={x:20,y:20,k:1},col=null,fitted=false,matches=[],mi=0,draft=null,busy=false,level=null,loadTimer=null,animT=null,cur=0,maxDepth=0;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const label=p=>p.name+(p.partner?' & '+p.partner:'');
+const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* ---------- data model ---------- */
+function build(docs){
+  people=new Map();
+  for(const d of docs){const v=d.data()||{};people.set(d.id,{id:d.id,name:String(v.name||''),partner:String(v.partner||''),parent:v.parent||null,order:Number(v.order)||0,nicknames:String(v.nicknames||''),notes:String(v.notes||''),birthday:String(v.birthday||''),death:String(v.death||''),location:String(v.location||''),ph:!!v.ph});}
+  kids=new Map();roots=[];
+  for(const p of people.values()){
+    if(p.parent&&p.parent!==p.id&&people.has(p.parent)){if(!kids.has(p.parent))kids.set(p.parent,[]);kids.get(p.parent).push(p);}
+    else roots.push(p);
+  }
+  const cmp=(a,b)=>a.order-b.order||a.name.localeCompare(b.name);
+  roots.sort(cmp);for(const a of kids.values())a.sort(cmp);
+}
+function info(p,d,c){
+  depthOf.set(p.id,d);colorOf.set(p.id,c);maxDepth=Math.max(maxDepth,d);
+  const ks=kids.get(p.id)||[];let n=1+(p.partner?1:0);
+  ks.forEach((k,i)=>{n+=info(k,d+1,c>=0?c:(ks.length>1?i:-1));});
+  cnt.set(p.id,n);return n;
+}
+function computeInfo(){
+  depthOf=new Map();colorOf=new Map();cnt=new Map();maxDepth=0;
+  roots.forEach((r,i)=>info(r,0,roots.length>1?i:-1));
+  for(const id of [...collapsed])if(!people.has(id)||!(kids.get(id)||[]).length)collapsed.delete(id);
+}
+const dates=p=>[p.birthday&&'b. '+p.birthday,p.death&&'d. '+p.death].filter(Boolean).join(' \u00b7 ');
+const tip=p=>[p.name,p.nicknames&&'Nicknames: '+p.nicknames,dates(p),p.location&&'Location: '+p.location,p.notes].filter(Boolean).join('\n');
+const selfW=p=>p.partner?CW*2+PG:CW;
+const shown=p=>collapsed.has(p.id)?[]:(kids.get(p.id)||[]);
+function span(p){
+  const ks=shown(p);
+  const kw=ks.reduce((s,k)=>s+span(k),0)+GX*Math.max(0,ks.length-1);
+  const w=Math.max(selfW(p),kw);spanW.set(p.id,w);return w;
+}
+function place(p,left,d){
+  const w=spanW.get(p.id),sw=selfW(p),ks=shown(p);
+  pos.set(p.id,{x:left+(w-sw)/2,y:d*(H+GYV),w:sw});
+  if(ks.length){
+    const kw=ks.reduce((s,k)=>s+spanW.get(k.id),0)+GX*(ks.length-1);
+    let x=left+(w-kw)/2;
+    for(const k of ks){place(k,x,d+1);x+=spanW.get(k.id)+GX;}
+  }
+}
+function branchInfo(){
+  if(roots.length!==1)return{nodes:roots,base:-1};
+  let n=roots[0];while((kids.get(n.id)||[]).length===1)n=kids.get(n.id)[0];
+  return{nodes:kids.get(n.id)||[],base:depthOf.get(n.id)};
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  pos=new Map();spanW=new Map();let x0=0;
+  for(const r of roots){const w=span(r);place(r,x0,0);x0+=w+GX*3;}
+  nodesEl.textContent='';let paths='';
+  const frag=document.createDocumentFragment();
+  const q=qStr;
+  const mk=(cls,text,title,hit,sel,sub)=>{
+    const el=document.createElement('div');el.className='card '+cls+(sel?' sel':'')+(hit?' hit':'');
+    el.tabIndex=0;el.setAttribute('role','button');el.title=title;el.setAttribute('aria-label',title);
+    const nm=document.createElement('div');nm.className='nm';nm.textContent=text||'(no name)';if(sub)nm.classList.add('two');el.appendChild(nm);if(sub){const d=document.createElement('div');d.className='dt';d.textContent=sub;el.appendChild(d);}return el;
+  };
+  for(const [id,xy] of pos){
+    const p=people.get(id),c=colorOf.get(id),ks=kids.get(id)||[];
+    const box=document.createElement('div');
+    box.className='couple'+(p.partner?' has':'');box.dataset.id=id;
+    box.style.left=xy.x+'px';box.style.top=xy.y+'px';box.style.width=xy.w+'px';
+    box.style.setProperty('--c',c>=0?'var(--b'+(c%6)+')':'var(--muted)');
+    const sel=id===selected;
+    const nameHit=q&&p.name.toLowerCase().includes(q);
+    const nk=q&&!nameHit?p.nicknames.split(',').map(x=>x.trim()).find(x=>x&&x.toLowerCase().includes(q)):'';
+    const me=mk('me'+(p.ph?' ph':''),p.name,tip(p),!!(nameHit||nk),sel,nk?'aka '+nk:dates(p));
+    box.appendChild(me);
+    if(p.partner){box.appendChild(mk('sp',p.partner,p.partner+' (spouse of '+p.name+')',q&&p.partner.toLowerCase().includes(q),sel));}
+    if(ks.length){
+      const tg=document.createElement('button');tg.type='button';tg.className='tg';
+      const isC=collapsed.has(id);
+      tg.textContent=isC?'+'+ks.reduce((s,k)=>s+cnt.get(k.id),0):'\u2212';
+      tg.setAttribute('aria-label',(isC?'Show ':'Hide ')+'family of '+(p.name||'this person'));
+      box.appendChild(tg);
+      if(!isC){
+        const x1=xy.x+xy.w/2,y1=xy.y+H;
+        for(const k of ks){
+          const a=pos.get(k.id);if(!a)continue;
+          const x2=a.x+a.w/2,y2=a.y,ym=(y1+y2)/2,kc=colorOf.get(k.id);
+          paths+='<path class="'+(kc>=0?'b'+(kc%6):'bn')+'" d="M'+x1+' '+y1+'C'+x1+' '+ym+','+x2+' '+ym+','+x2+' '+y2+'"/>';
+        }
+      }
+    }
+    frag.appendChild(box);
+  }
+  nodesEl.appendChild(frag);svg.innerHTML=paths;
+}
+function drawChips(){
+  const box=$('#chips');box.textContent='';
+  const {nodes}=branchInfo();
+  for(const n of nodes){
+    const c=colorOf.get(n.id);
+    const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.id=n.id;
+    b.style.setProperty('--c',c>=0?'var(--b'+(c%6)+')':'var(--muted)');
+    const i=document.createElement('i');b.appendChild(i);
+    const t=document.createElement('span');t.textContent=(n.name.split(' ')[0]||'Family');b.appendChild(t);
+    const s=document.createElement('small');s.textContent=cnt.get(n.id)+' people';b.appendChild(s);
+    b.title='Zoom to '+label(n);
+    box.appendChild(b);
+  }
+}
+function showState(msg,btn){
+  const s=$('#state');s.textContent='';
+  if(!msg){s.classList.remove('on');return;}
+  const p=document.createElement('p');p.textContent=msg;p.style.margin=0;s.appendChild(p);
+  if(btn){const b=document.createElement('button');b.type='button';b.className='btn pri';b.textContent=btn.text;b.onclick=btn.fn;s.appendChild(b);}
+  s.classList.add('on');
+}
+
+/* ---------- pan and zoom ---------- */
+function apply(){world.style.transform='translate('+view.x+'px,'+view.y+'px) scale('+view.k+')';$('#zl').textContent=Math.round(view.k*100)+'%';}
+function go(v){world.classList.add('anim');view=v;apply();clearTimeout(animT);animT=setTimeout(()=>world.classList.remove('anim'),420);}
+function zoomAt(cx,cy,f){
+  const r=stage.getBoundingClientRect(),sx=cx-r.left,sy=cy-r.top;
+  const k=clamp(view.k*f,MIN,MAX),g=k/view.k;
+  view={x:sx-(sx-view.x)*g,y:sy-(sy-view.y)*g,k};apply();
+}
+function fitBounds(b,maxK){
+  const r=stage.getBoundingClientRect(),pad=36,w=Math.max(b.maxX-b.minX,1),h=Math.max(b.maxY-b.minY,1);
+  const k=clamp(Math.min((r.width-pad*2)/w,(r.height-pad*2)/h,maxK||1),MIN,MAX);
+  return{k,x:(r.width-w*k)/2-b.minX*k,y:(r.height-h*k)/2-b.minY*k};
+}
+function boundsOf(ids){
+  let b={minX:1e9,minY:1e9,maxX:-1e9,maxY:-1e9};
+  for(const id of ids){const p=pos.get(id);if(!p)continue;b.minX=Math.min(b.minX,p.x);b.minY=Math.min(b.minY,p.y);b.maxX=Math.max(b.maxX,p.x+p.w);b.maxY=Math.max(b.maxY,p.y+H+14);}
+  return b.minX>1e8?null:b;
+}
+function fitAll(animate){
+  const b=boundsOf(pos.keys());if(!b)return;
+  const v=fitBounds(b,1);if(animate)go(v);else{view=v;apply();}
+}
+const ptrs=new Map();let moved=false,sx0=0,sy0=0;
+stage.addEventListener('pointerdown',e=>{
+  if(e.button>0||e.target.closest('.ctl'))return;
+  world.classList.remove('anim');ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===1){moved=false;sx0=e.clientX;sy0=e.clientY;}else moved=true;
+});
+window.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const nx=e.clientX,ny=e.clientY;
+  if(ptrs.size===1){
+    if(!moved&&Math.hypot(nx-sx0,ny-sy0)>5){moved=true;stage.classList.add('drag');}
+    if(moved){view.x+=nx-p.x;view.y+=ny-p.y;apply();}
+  }else if(ptrs.size===2){
+    const other=[...ptrs.entries()].find(([id])=>id!==e.pointerId)[1];
+    const od=Math.hypot(p.x-other.x,p.y-other.y)||1,nd=Math.hypot(nx-other.x,ny-other.y)||1;
+    const oc={x:(p.x+other.x)/2,y:(p.y+other.y)/2},nc={x:(nx+other.x)/2,y:(ny+other.y)/2};
+    view.x+=nc.x-oc.x;view.y+=nc.y-oc.y;zoomAt(nc.x,nc.y,nd/od);
+  }
+  p.x=nx;p.y=ny;
+});
+const endPtr=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)stage.classList.remove('drag');};
+window.addEventListener('pointerup',endPtr);window.addEventListener('pointercancel',endPtr);
+stage.addEventListener('wheel',e=>{
+  e.preventDefault();world.classList.remove('anim');
+  const dy=e.deltaY*(e.deltaMode===1?16:1);
+  zoomAt(e.clientX,e.clientY,Math.exp(-dy*(e.ctrlKey?0.01:0.0016)));
+},{passive:false});
+function zoomBtn(f){const r=stage.getBoundingClientRect();const k=clamp(view.k*f,MIN,MAX),g=k/view.k,sx=r.width/2,sy=r.height/2;go({x:sx-(sx-view.x)*g,y:sy-(sy-view.y)*g,k});}
+$('#zi').onclick=()=>zoomBtn(1.35);$('#zo').onclick=()=>zoomBtn(1/1.35);function minimizeAll(animate){
+  preSearch=null;setLevel(null);
+  collapsed=new Set([...people.keys()].filter(id=>(kids.get(id)||[]).length));
+  draw();fitAll(animate);
+}
+function maximizeAll(){preSearch=null;setLevel(null);collapsed.clear();draw();fitAll(true);}
+$('#zf').onclick=()=>fitAll(true);
+$('#minall').onclick=()=>minimizeAll(true);
+$('#maxall').onclick=maximizeAll;
+
+/* ---------- show / hide families ---------- */
+function showDepth(d){
+  collapsed=new Set();const {base}=branchInfo();
+  if(d<99){const t=base+d;for(const [id,dep] of depthOf)if(dep===t&&(kids.get(id)||[]).length)collapsed.add(id);}
+}
+function setLevel(d){
+  level=d;document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(d!==null&&+b.dataset.d===d)));
+}
+document.querySelector('.seg').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const d=+b.dataset.d;preSearch=null;setLevel(d);showDepth(d);draw();fitAll(true);
+});
+function descendantsOf(id){const out=[id];for(const k of kids.get(id)||[])out.push(...descendantsOf(k.id));return out;}
+function expandOne(id){
+  for(const x of descendantsOf(id))if(x!==id&&(kids.get(x)||[]).length)collapsed.add(x);
+  collapsed.delete(id);
+}
+$('#chips').addEventListener('click',e=>{
+  const b=e.target.closest('.chip');if(!b)return;
+  const id=b.dataset.id;preSearch=null;setLevel(null);
+  let a=people.get(id);while(a&&a.parent&&people.has(a.parent)){collapsed.delete(a.parent);a=people.get(a.parent);}
+  if(collapsed.has(id))expandOne(id);
+  draw();const bb=boundsOf(descendantsOf(id));if(bb)go(fitBounds(bb,1));
+});
+nodesEl.addEventListener('click',e=>{
+  if(moved){moved=false;return;}
+  const box=e.target.closest('.couple');if(!box)return;
+  const id=box.dataset.id;
+  if(e.target.closest('.tg')){preSearch=null;setLevel(null);if(collapsed.has(id))expandOne(id);else collapsed.add(id);draw();return;}
+  if(e.target.closest('.card'))openPanel('edit',id,e.target.closest('.sp')?'partner':'name');
+});
+nodesEl.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'&&e.key!==' ')return;const card=e.target.closest('.card');
+  if(card&&e.target===card){e.preventDefault();openPanel('edit',card.closest('.couple').dataset.id,card.classList.contains('sp')?'partner':'name');}
+});
+
+/* ---------- search ---------- */
+function runSearch(){
+  const q=$('#q').value.trim().toLowerCase();qStr=q;matches=[];mi=0;
+  if(q)for(const p of people.values())if((p.name+' '+p.partner+' '+p.nicknames).toLowerCase().includes(q))matches.push(p.id);
+  if(matches.length){
+    if(!preSearch)preSearch=new Set(collapsed);
+    collapsed=new Set([...people.keys()].filter(id=>(kids.get(id)||[]).length));
+    for(const id of matches){let p=people.get(id);while(p&&p.parent&&people.has(p.parent)){collapsed.delete(p.parent);p=people.get(p.parent);}}
+    setLevel(null);
+  }else if(!q&&preSearch){collapsed=preSearch;preSearch=null;}
+  draw();$('#qc').textContent=q?(matches.length?'1 of '+matches.length:'no match'):'';
+  if(matches.length)reveal(matches[0]);
+  else if(!q)fitAll(true);
+}
+function reveal(id){
+  const p=pos.get(id);if(!p)return;const r=stage.getBoundingClientRect(),k=Math.max(view.k,0.7);
+  go({k,x:r.width/2-(p.x+p.w/2)*k,y:r.height/2-(p.y+H/2)*k});
+}
+let qT;$('#q').addEventListener('input',()=>{clearTimeout(qT);qT=setTimeout(runSearch,160);});
+$('#q').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&matches.length){mi=(mi+1)%matches.length;$('#qc').textContent=(mi+1)+' of '+matches.length;reveal(matches[mi]);}
+});
+
+/* ---------- editor panel ---------- */
+const F={name:$('#f-name'),nick:$('#f-nick'),partner:$('#f-partner'),birthday:$('#f-birthday'),death:$('#f-death'),location:$('#f-location'),notes:$('#f-notes')};
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),3200);}
+function openPanel(mode,id,focus){
+  draft={mode,id};selected=mode==='root'?null:id;
+  const p=id?people.get(id):null;
+  $('#perr').textContent='';$('#confirm').hidden=true;
+  $('#ptitle').textContent={edit:'Edit person',child:'Add a child',parents:'Add parents',root:'Add the first person'}[mode];
+  let ctx='';
+  if(mode==='edit'&&p){const par=p.parent&&people.get(p.parent);const n=(kids.get(id)||[]).length;ctx=(par?'Child of '+label(par)+'. ':'Top of this branch. ')+(n?n+(n===1?' child.':' children.'):'No children added yet.');}
+  if(mode==='child'&&p)ctx='Child of '+label(p);
+  if(mode==='parents'&&p)ctx='Parents of '+p.name;
+  $('#pctx').textContent=ctx;
+  const ed=mode==='edit'&&p;F.name.value=ed?p.name:'';F.nick.value=ed?p.nicknames:'';F.partner.value=ed?p.partner:'';F.birthday.value=ed?p.birthday:'';F.death.value=ed?p.death:'';F.location.value=ed?p.location:'';F.notes.value=ed?p.notes:'';
+  if(mode==='edit'&&p&&p.ph)F.name.value='';
+  const ro=!canEdit;for(const k in F)F[k].disabled=ro;$('#b-save').hidden=ro;$('#lockmsg').hidden=!ro;$('#more').hidden=ro||mode!=='edit';
+  $('#b-parent').hidden=!(mode==='edit'&&p&&!(p.parent&&people.has(p.parent)));
+  $('#b-cancel').textContent=mode==='edit'?'Close':'Done';
+  panel.classList.add('open');panel.inert=false;
+  draw();setTimeout(()=>(focus==='partner'?F.partner:F.name).focus(),60);
+}
+function closePanel(){panel.classList.remove('open');panel.inert=true;draft=null;selected=null;draw();}
+$('#b-cancel').onclick=closePanel;
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&draft)closePanel();});
+$('#b-child').onclick=()=>openPanel('child',draft.id);
+$('#b-parent').onclick=()=>openPanel('parents',draft.id);
+async function move(dir){
+  const p=people.get(draft.id);if(!p||busy)return;
+  const arr=[...(p.parent&&people.has(p.parent)?kids.get(p.parent):roots)];
+  const i=arr.findIndex(x=>x.id===p.id),j=i+dir;
+  if(j<0||j>=arr.length){toast(dir<0?'Already first in the family':'Already last in the family');return;}
+  [arr[i],arr[j]]=[arr[j],arr[i]];busy=true;
+  try{for(let k=0;k<arr.length;k++)if(arr[k].order!==k+1)await col.doc(arr[k].id).update({order:k+1});}
+  catch(e){toast('Could not save. You may have view-only access.');}
+  busy=false;
+}
+$('#b-left').onclick=()=>move(-1);$('#b-right').onclick=()=>move(1);
+$('#b-del').onclick=()=>{
+  const p=people.get(draft.id);if(!p)return;const n=descendantsOf(p.id).length-1;
+  $('#ctext').textContent='Remove '+label(p)+(n?' and the '+n+(n===1?' person':' people')+' below them':'')+' from the tree? This cannot be undone.';
+  $('#confirm').hidden=false;
+};
+$('#b-no').onclick=()=>{$('#confirm').hidden=true;};
+$('#b-yes').onclick=async()=>{
+  if(busy)return;busy=true;const ids=descendantsOf(draft.id).reverse();
+  try{for(const id of ids)await col.doc(id).delete();closePanel();toast('Removed');}
+  catch(e){toast('Could not remove. You may have view-only access.');}
+  busy=false;
+};
+$('#pf').addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||!draft)return;
+  const nicknames=F.nick.value.split(',').map(x=>x.trim()).filter(Boolean).join(', '),name=F.name.value.trim(),partner=F.partner.value.trim(),notes=F.notes.value.trim(),birthday=F.birthday.value.trim(),death=F.death.value.trim(),location=F.location.value.trim();
+  if(!name){$('#perr').textContent='Enter a name to save.';F.name.focus();return;}
+  if(!col){$('#perr').textContent='The tree is not connected right now.';return;}
+  $('#perr').textContent='';busy=true;$('#b-save').disabled=true;
+  const {mode,id}=draft;
+  try{
+    if(mode==='edit'){await col.doc(id).update({name,partner,nicknames,notes,birthday,death,location,ph:false});closePanel();toast('Saved');}
+    else if(mode==='child'){
+      const order=(kids.get(id)||[]).reduce((m,s)=>Math.max(m,s.order),0)+1;
+      await col.doc(newId()).set({name,partner,nicknames,notes,birthday,death,location,parent:id,order,ph:false});
+      collapsed.delete(id);F.name.value='';F.nick.value='';F.partner.value='';F.birthday.value='';F.death.value='';F.location.value='';F.notes.value='';F.name.focus();
+      toast('Added '+name+'. Add another child or press Done.');
+    }else if(mode==='parents'){
+      const nid=newId();await col.doc(nid).set({name,partner,nicknames,notes,birthday,death,location,parent:null,order:0,ph:false});
+      await col.doc(id).update({parent:nid});closePanel();toast('Added the parents above');
+      setTimeout(()=>fitAll(true),400);
+    }else{
+      await col.doc(newId()).set({name,partner,nicknames,notes,birthday,death,location,parent:null,order:roots.length+1,ph:false});closePanel();toast('Added');
+    }
+  }catch(err){$('#perr').textContent='Could not save. You may have view-only access, or the connection dropped.';}
+  busy=false;$('#b-save').disabled=false;
+});
+
+/* ---------- live data ---------- */
+function onData(snap){
+  clearTimeout(loadTimer);
+  build(snap.docs);computeInfo();
+  const first=!fitted&&snap.docs.length>0;
+  if(first){fitted=true;collapsed=new Set([...people.keys()].filter(id=>(kids.get(id)||[]).length));setLevel(null);}
+  draw();drawChips();
+  const total=roots.reduce((s,r)=>s+cnt.get(r.id),0);
+  $('#stats').textContent=snap.docs.length?total+' people across '+(maxDepth+1)+' generations':'No one added yet';
+  if(!snap.docs.length){
+    if(canEdit)showState('The tree is empty.',{text:'Load the Quevada family',fn:loadSeed});
+    else showState('The tree is empty. Unlock editing to load the family.');
+  }else showState('');
+  if(first)fitAll(false);
+    if(draft&&draft.mode==='edit'&&!people.has(draft.id))closePanel();
+}
+function loadSeed(){
+  if(!canEdit||!col)return;
+  const o={};for(const id in SEED)o[id]=SEED[id];
+  firebase.database().ref('people').update(o).then(()=>toast('Family loaded')).catch(()=>toast('Could not load. Check the password and your Firebase rules.'));
+}
+function applyLock(){
+  $('#lockbtn').textContent=canEdit?'Editing on \u00b7 Lock':'Unlock editing';
+  if(lastSnap)onData(lastSnap);
+  if(draft&&draft.mode)openPanel(draft.mode,draft.id);
+}
+function askPw(){$('#dlg').hidden=false;$('#derr').textContent='';$('#pw').value='';setTimeout(()=>$('#pw').focus(),50);}
+$('#lockbtn').onclick=()=>{if(typeof firebase==='undefined'||!col)return;if(canEdit)firebase.auth().signOut();else askPw();};
+$('#unlock2').onclick=askPw;$('#dno').onclick=()=>{$('#dlg').hidden=true;};
+window.addEventListener('keydown',e=>{if(e.key==='Escape')$('#dlg').hidden=true;});
+$('#df').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{await firebase.auth().signInWithEmailAndPassword(FAMILY_EMAIL,$('#pw').value);$('#dlg').hidden=true;toast('Editing unlocked');}
+  catch(err){$('#derr').textContent=err&&err.code==='auth/network-request-failed'?'No connection. Try again.':'That password is not right.';}
+});
+$('#bakbtn').onclick=()=>{
+  const o={};for(const p of people.values())o[p.id]={name:p.name,partner:p.partner,nicknames:p.nicknames,parent:p.parent,order:p.order,notes:p.notes,birthday:p.birthday,death:p.death,location:p.location,ph:p.ph};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o,null,2)],{type:'application/json'}));
+  a.download='quevada-family-tree-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+};
+(function(){
+  if(typeof firebase==='undefined'){showState('Could not load Firebase. Check your internet connection and reload.');return;}
+  if(/PASTE/.test(FIREBASE_CONFIG.apiKey)){showState('Setup needed: open this file in a text editor and paste your Firebase settings at the top. SETUP.md has the steps.');return;}
+  showState('Loading the family tree');
+  loadTimer=setTimeout(()=>showState('Still trying to reach the saved tree. Check your connection.'),10000);
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const root=firebase.database().ref('people');
+  col={doc:id=>({update:d=>root.child(id).update(d),set:d=>root.child(id).set(d),delete:()=>root.child(id).remove()})};
+  firebase.auth().onAuthStateChanged(u=>{canEdit=!!u;applyLock();});
+  root.on('value',s=>{
+    const docs=[];s.forEach(c=>{const v=c.val()||{};docs.push({id:c.key,data:()=>v});});
+    lastSnap={docs,metadata:{fromCache:false}};onData(lastSnap);
+  },e=>{clearTimeout(loadTimer);showState('The tree could not be loaded ('+((e&&e.code)||'error')+'). Check the database rules in SETUP.md.');});
+})();
+apply();
+</script>
+</body>
+</html>
